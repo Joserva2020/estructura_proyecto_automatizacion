@@ -1,24 +1,42 @@
-"""Pantalla de automatización: Excel aprobado -> proyecto Playwright + TypeScript (Page Object Model)."""
+"""Pantalla de automatización: Excel aprobado -> proyecto Playwright (TypeScript o Python, Page Object Model)."""
 
 import math
+from dataclasses import dataclass
+from typing import Callable
 
 import streamlit as st
 
 from qa_core.automatizacion.casos import PRESET_POR_DEFECTO, PRESETS, marcar_automatizables
 from qa_core.automatizacion.empaquetado import a_zip, guardar_en_carpeta, nombre_carpeta
 from qa_core.automatizacion.generador import CASOS_POR_LLAMADA, generar_automatizacion
-from qa_core.automatizacion.playwright_ts import (
-    OPCIONES_CI,
-    OpcionesProyecto,
-    construir_proyecto,
-    contar_selectores_pendientes,
-    url_valida,
-)
+from qa_core.automatizacion import playwright_py, playwright_ts
+from qa_core.automatizacion.comun import OPCIONES_CI, OpcionesProyecto, contar_selectores_pendientes, url_valida
 from qa_core.config import MAX_MB_ARCHIVO
 from qa_core.matriz import MatrizError, leer_matriz
 
-FRAMEWORKS = {"Playwright · TypeScript": "playwright_ts"}
-LENGUAJE_POR_EXTENSION = {"ts": "typescript", "json": "json", "md": "markdown", "yml": "yaml", "mjs": "javascript"}
+
+
+@dataclass(frozen=True)
+class Framework:
+    construir: Callable           # (proyecto, casos, opciones) -> {ruta: contenido}
+    selectores: str               # cómo listar y encontrar los selectores pendientes
+    instalacion: str              # primeros comandos del README
+
+
+FRAMEWORKS = {
+    "Playwright · TypeScript": Framework(
+        playwright_ts.construir_proyecto,
+        "`npm run pendientes` los lista y `npm run codegen` ayuda a encontrarlos",
+        "`npm ci`, `npx playwright install chromium`",
+    ),
+    "Playwright · Python": Framework(
+        playwright_py.construir_proyecto,
+        "`python scripts/selectores_pendientes.py` los lista y `playwright codegen` ayuda a encontrarlos",
+        "crear un `venv`, `pip install -r requirements.txt`, `playwright install chromium`",
+    ),
+}
+LENGUAJE_POR_EXTENSION = {"ts": "typescript", "json": "json", "md": "markdown", "yml": "yaml", "mjs": "javascript",
+                          "py": "python", "ini": "ini"}
 COLUMNAS_SELECCION = ["Automatizar", "Título", "HU", "Tipo de Prueba", "Importancia", "Crítico", "Enfoque"]
 
 
@@ -77,9 +95,12 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
 
     st.markdown("**2. Proyecto**")
     c1, c2 = st.columns(2)
-    framework = c1.selectbox("Framework y lenguaje", list(FRAMEWORKS),
-                             help="Por ahora solo Playwright con TypeScript. Selenium, Cypress, API y Appium "
-                                  "se sumarán como plantillas nuevas.")
+    etiqueta_framework = c1.selectbox(
+        "Framework y lenguaje", list(FRAMEWORKS),
+        help="Playwright con TypeScript (Node.js) o con Python (pytest). Cambiarlo después de generar no vuelve a "
+             "llamar al modelo: el proyecto se rearma al instante.",
+    )
+    framework = FRAMEWORKS[etiqueta_framework]
     ci = c2.selectbox("Pipeline de CI", OPCIONES_CI)
     c3, c4 = st.columns(2)
     nombre = c3.text_input("Nombre del proyecto", value=nombre_carpeta(cabecera.get("proyecto", "")),
@@ -93,13 +114,9 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
         with st.spinner(f"Generando Page Objects y tests con {nombre_modelo}..."):
             try:
                 proyecto, avisos = generar_automatizacion(llm, seleccion, url_valida(url) if url.strip() else "")
-                archivos = construir_proyecto(
-                    proyecto, seleccion, OpcionesProyecto(nombre=nombre, base_url=url, ci=ci)
-                )
+                # Se guarda la respuesta del modelo: los archivos se arman abajo con el framework y opciones actuales
                 estado.automatizacion = {
-                    "archivo": archivo.name, "archivos": archivos, "avisos": avisos, "nombre": nombre,
-                    "casos": len(proyecto.casos), "paginas": len(proyecto.paginas),
-                    "pendientes": contar_selectores_pendientes(proyecto),
+                    "archivo": archivo.name, "proyecto": proyecto, "seleccion": seleccion, "avisos": avisos,
                 }
             except Exception as e:
                 mostrar_error(e)
@@ -108,29 +125,30 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
     if not resultado or resultado["archivo"] != archivo.name:
         return
 
+    proyecto = resultado["proyecto"]
+    archivos = framework.construir(proyecto, resultado["seleccion"], OpcionesProyecto(nombre=nombre, base_url=url, ci=ci))
+
     st.divider()
     st.markdown("**3. Revisar y descargar**")
     m1, m2, m3 = st.columns(3)
-    m1.metric("Casos automatizados", resultado["casos"])
-    m2.metric("Page Objects", resultado["paginas"])
-    m3.metric("Selectores por completar", resultado["pendientes"])
+    m1.metric("Casos automatizados", len(proyecto.casos))
+    m2.metric("Page Objects", len(proyecto.paginas))
+    m3.metric("Selectores por completar", contar_selectores_pendientes(proyecto))
     for aviso in resultado["avisos"]:
         st.warning(aviso)
     st.info("Los selectores quedan como `pendiente('descripción', 'ejemplo')`: el asistente no conoce el HTML de "
-            "tu aplicación. Reemplázalos por los selectores originales (`npm run pendientes` los lista y "
-            "`npm run codegen` ayuda a encontrarlos). Mientras sigan pendientes, el test falla con un mensaje claro.")
-
-    archivos = resultado["archivos"]
+            f"tu aplicación. Reemplázalos por los selectores originales ({framework.selectores}). Mientras sigan "
+            "pendientes, el test falla con un mensaje claro.")
     with st.expander(f"📁 Estructura del proyecto ({len(archivos)} archivos)"):
         st.code("\n".join(sorted(archivos)), language=None)
-    elegido = st.selectbox("Ver código generado", sorted(archivos), key="auto_ver_archivo")
+    elegido = st.selectbox("Ver código generado", sorted(archivos), key=f"auto_ver_archivo_{etiqueta_framework}")
     st.code(archivos[elegido], language=_lenguaje(elegido))
 
     st.download_button(
-        "📥 Descargar proyecto (.zip)", data=a_zip(archivos, resultado["nombre"]),
-        file_name=f"{nombre_carpeta(resultado['nombre'])}.zip", mime="application/zip", type="primary",
+        "📥 Descargar proyecto (.zip)", data=a_zip(archivos, nombre),
+        file_name=f"{nombre_carpeta(nombre)}.zip", mime="application/zip", type="primary",
     )
-    st.caption("Descomprímelo, entra a la carpeta y sigue el README: `npm ci`, `npx playwright install chromium`, "
+    st.caption(f"Descomprímelo, entra a la carpeta y sigue el README: {framework.instalacion}, "
                "copiar `.env.example` a `.env` y completar los selectores.")
 
     with st.expander("💾 Guardar directamente en una carpeta de este equipo"):
@@ -139,7 +157,7 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
         destino = st.text_input("Ruta de la carpeta destino", placeholder=r"C:\Users\tu-usuario\Proyectos")
         if st.button("Crear proyecto en esa carpeta", disabled=not destino.strip()):
             try:
-                creada = guardar_en_carpeta(archivos, destino.strip(), resultado["nombre"])
+                creada = guardar_en_carpeta(archivos, destino.strip(), nombre)
                 st.success(f"Proyecto creado en: {creada}")
             except (OSError, ValueError) as e:
                 st.error(str(e))

@@ -1,7 +1,7 @@
 # Asistente de Automatización de Pruebas
 
 App en Streamlit que convierte el **Excel de casos de prueba** en un **proyecto de automatización**
-Playwright + TypeScript con Page Object Model, dependencias y CI, listo para instalar.
+**Playwright con TypeScript o con Python (pytest)**, con Page Object Model, dependencias y CI, listo para instalar.
 
 ## Contenido
 
@@ -74,8 +74,9 @@ Conviene usar el Excel con los casos ya **aprobados**: automatizar un borrador i
    Las tres consideran solo los casos funcionales o, si el Excel trae la columna opcional *Automatizable*
    (`Sí`/`No`), los marcados con `Sí`. Después ajusta casilla por casilla para agregar o quitar casos, por ejemplo
    un negativo puntual. Deja manuales las validaciones visuales.
-3. **Proyecto**: elige framework (por ahora *Playwright · TypeScript*), pipeline de CI (ninguno,
-   GitHub Actions o Jenkins), nombre del proyecto y URL base de la aplicación.
+3. **Proyecto**: elige framework y lenguaje (*Playwright · TypeScript* o *Playwright · Python*), pipeline de CI
+   (ninguno, GitHub Actions o Jenkins), nombre del proyecto y URL base de la aplicación. Si cambias el lenguaje
+   después de generar, el proyecto se rearma al instante **sin volver a llamar al agente** (no gasta tokens).
 4. **Generar proyecto**: el agente trabaja en lotes de 10 casos. Revisa el código generado.
 5. **Descargar el ZIP**, o guardarlo directamente en una carpeta si la app corre en tu PC
    (nunca sobrescribe: crea una carpeta nueva y falla si ya existe y no está vacía).
@@ -85,29 +86,44 @@ encabezados es la que contiene *Título* y debe tener también *Pasos de Prueba*
 *HU*, *Precondición*, *Datos de Prueba*, *Tipo de Prueba*, *Importancia* y *Automatizable* son opcionales. Si
 antes de los encabezados hay filas *PROYECTO*, *OBJETIVO* o *PRODUCTO*, el proyecto se usa como nombre por defecto.
 
-**Cómo está armado.** La estructura (carpetas, `BasePage`, configuración, dependencias con versiones fijas,
-`package-lock.json`, README, `.env.example`, CI) sale de **plantillas fijas** en
-`qa_core/automatizacion/plantillas/`, así siempre es la misma y está probada. El modelo no escribe código:
-devuelve páginas (Page Objects), elementos y pasos con un vocabulario cerrado de acciones (`ir_a`, `clic`,
-`escribir`, `verificar_visible`, `verificar_texto`...), y el generador los convierte en TypeScript. Los
-valores con `ENV:NOMBRE` se leen de `.env` (`process.env.NOMBRE`); las credenciales nunca quedan en el código.
+**Cómo está armado.** La estructura (carpetas, `BasePage`, configuración, dependencias con versiones fijas, README,
+`.env.example`, CI) sale de **plantillas fijas** en `qa_core/automatizacion/plantillas/` (una carpeta por
+lenguaje), así siempre es la misma y está probada. El modelo no escribe código: devuelve páginas (Page Objects),
+elementos y pasos con un vocabulario cerrado de acciones (`ir_a`, `clic`, `escribir`, `verificar_visible`,
+`verificar_texto`...), y el generador los convierte en TypeScript o en Python. Los valores con `ENV:NOMBRE` se leen
+de `.env` (`process.env.NOMBRE` en TypeScript, `os.environ.get("NOMBRE")` en Python); las credenciales nunca quedan
+en el código.
 
 **Selectores pendientes.** El asistente no conoce el HTML de tu aplicación, así que cada elemento sale como
 `pendiente('Campo usuario', '#username')`. El ejemplo es ilustrativo: se reemplaza por el selector original.
 Mientras siga pendiente, el test que lo use falla con *"Falta el selector original de 'Campo usuario'..."*.
-En el proyecto generado, `npm run pendientes` los lista y `SELECTORES_PENDIENTES.md` indica qué caso usa cada uno.
+`SELECTORES_PENDIENTES.md` indica qué caso usa cada uno, y un comando los lista (ver abajo).
 
-**Proyecto generado** (requiere Node.js 20 o superior):
+**Proyecto generado: Playwright · TypeScript** (requiere Node.js 20 o superior):
 
 ```
 npm ci
 npx playwright install chromium
 copy .env.example .env      # completa BASE_URL y credenciales
-npm test
+npm test                    # npm run pendientes lista los selectores que faltan
 ```
 
-Cada test lleva el código del caso (`CP1.1`) para mantener la trazabilidad con el Excel.
-Más frameworks (Selenium, Cypress, API, Appium) se sumarán como plantillas nuevas.
+**Proyecto generado: Playwright · Python** (requiere Python 3.10 o superior). Usa pytest + pytest-playwright,
+nombres al estilo Python (`login_page.py`, `campo_usuario`) y reporte HTML con pytest-html:
+
+```
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+playwright install chromium
+copy .env.example .env      # completa BASE_URL y credenciales
+pytest                      # python scripts/selectores_pendientes.py lista los que faltan
+```
+
+El reporte queda en `reports/reporte.html`; si un test falla, `test-results/` guarda captura, video y trace.
+
+Cada test lleva el código del caso (`CP1.1` en TypeScript, `test_cp1_1_...` en Python) para mantener la
+trazabilidad con el Excel. Más frameworks (Selenium, Cypress, API, Appium) se sumarán como plantillas nuevas.
 
 ## Agentes
 
@@ -220,10 +236,14 @@ EstructuraProyecto/
 │       ├── esquemas.py        # Lo que devuelve el modelo (páginas, elementos, pasos)
 │       ├── generador.py       # Llamadas al modelo en lotes
 │       ├── normalizar.py      # Une y limpia la respuesta del modelo
-│       ├── nombres.py         # Identificadores y literales TypeScript seguros
-│       ├── playwright_ts.py   # Arma los archivos del proyecto desde las plantillas
+│       ├── nombres.py         # Identificadores y literales TypeScript y Python seguros
+│       ├── comun.py           # Opciones, plantillas, variables ENV y CI comunes a los lenguajes
+│       ├── playwright_ts.py   # Arma el proyecto Playwright + TypeScript
+│       ├── playwright_py.py   # Arma el proyecto Playwright + Python (pytest)
 │       ├── empaquetado.py     # ZIP o escritura en carpeta (con validación de rutas)
-│       └── plantillas/playwright_ts/   # Archivos fijos del proyecto generado (*.tpl)
+│       └── plantillas/        # Archivos fijos del proyecto generado (*.tpl)
+│           ├── playwright_ts/
+│           └── playwright_py/
 ├── tests/                     # Pruebas automáticas (no llaman a la API)
 ├── .streamlit/secrets.toml.example
 ├── pytest.ini
@@ -239,21 +259,28 @@ EstructuraProyecto/
 ```
 
 Usan un modelo simulado, así que no consumen tokens. Cubren la lectura del Excel y la generación del proyecto de
-automatización (estructura, selectores pendientes, escape de valores, ZIP y rutas seguras).
+automatización en TypeScript y en Python (estructura, selectores pendientes, escape de valores, que el código
+Python generado compile, CI, ZIP y rutas seguras).
 
-**Actualizar las plantillas de automatización.** Las versiones de Playwright, TypeScript, dotenv y
-`@types/node` están en `qa_core/automatizacion/playwright_ts.py` (`VERSIONES`) y deben coincidir con
-`plantillas/playwright_ts/package-lock.json.tpl` (hay un test que lo comprueba). Para subirlas: genera un
-proyecto, ejecuta `npm install`, copia el `package-lock.json` resultante sobre la plantilla y verifica con
-`npx tsc --noEmit` y `npx playwright test`.
+**Actualizar las plantillas de automatización.**
+- *TypeScript*: las versiones de Playwright, TypeScript, dotenv y `@types/node` están en
+  `qa_core/automatizacion/playwright_ts.py` (`VERSIONES`) y deben coincidir con
+  `plantillas/playwright_ts/package-lock.json.tpl` (hay un test que lo comprueba). Para subirlas: genera un
+  proyecto, ejecuta `npm install`, copia el `package-lock.json` resultante sobre la plantilla y verifica con
+  `npx tsc --noEmit` y `npx playwright test`.
+- *Python*: las versiones de playwright, pytest, pytest-playwright, pytest-html y python-dotenv están en
+  `qa_core/automatizacion/playwright_py.py` (`VERSIONES`). Para subirlas: cámbialas ahí, genera un proyecto,
+  instala con `pip install -r requirements.txt` en un `venv` nuevo y verifica con `pytest`.
 
 ## Limitaciones
 
 - La automatización genera un **borrador**: los selectores hay que completarlos y el código revisarse. No ejecuta
   las pruebas: eso se hace en tu equipo o en un pipeline, porque Streamlit Cloud no tiene navegador ni acceso a
   aplicaciones internas.
-- Por ahora solo cubre Playwright con TypeScript; los casos que dependen de validaciones visuales o de diseño se
-  dejan manuales.
+- Por ahora cubre Playwright con TypeScript o con Python; los casos que dependen de validaciones visuales o de
+  diseño se dejan manuales.
+- En el proyecto Python, `requirements.txt` fija las dependencias directas; las indirectas pueden variar entre
+  instalaciones (no hay un archivo de bloqueo como el `package-lock.json` de TypeScript).
 - `gemini-3.1-pro-preview` (Google · Alto) es una versión *preview*: Google puede retirarla. Si deja de estar
   disponible, cámbiala en `AGENTES`.
 - Streamlit Community Cloud no guarda archivos entre sesiones: descarga el ZIP al terminar.

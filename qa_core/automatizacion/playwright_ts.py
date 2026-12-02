@@ -1,16 +1,25 @@
 """Arma el proyecto Playwright + TypeScript (Page Object Model) como un diccionario ruta -> contenido."""
 
 import re
-from dataclasses import dataclass
-from pathlib import Path
 
 import pandas as pd
 
 from .casos import codigo_caso, titulo_sin_codigo
+from .comun import (
+    CARPETA_BASE_PLANTILLAS,
+    RE_ENV,
+    OpcionesProyecto,
+    archivo_ci,
+    leer_plantilla,
+    render_pendientes,
+    sustituir,
+    url_valida,
+    valores_comunes,
+)
 from .esquemas import CasoAutomatizado, PaginaPO, PasoAutomatizado, ProyectoAutomatizado
 from .nombres import comentario_ts, literal_ts, slug, variable_de_pagina
 
-CARPETA_PLANTILLAS = Path(__file__).parent / "plantillas" / "playwright_ts"
+CARPETA_PLANTILLAS = CARPETA_BASE_PLANTILLAS / "playwright_ts"
 
 # Versiones fijas: el package-lock.json de la plantilla corresponde a estas versiones exactas.
 VERSIONES = {
@@ -35,38 +44,21 @@ ARCHIVOS_ESTATICOS = {
 }
 ARCHIVO_LOCK = ("package-lock.json", "package-lock.json.tpl")  # se copia tal cual, sin sustituciones
 
-OPCIONES_CI = ["Ninguno", "GitHub Actions", "Jenkins"]
-URL_POR_DEFECTO = "http://localhost:3000"
-RE_ENV = re.compile(r"^ENV:([A-Z][A-Z0-9_]*)$")
 VERIFICACIONES = {
     "verificar_visible": "toBeVisible()",
     "verificar_no_visible": "toBeHidden()",
     "verificar_habilitado": "toBeEnabled()",
     "verificar_deshabilitado": "toBeDisabled()",
 }
-
-
-@dataclass
-class OpcionesProyecto:
-    nombre: str = "automatizacion-pruebas"
-    base_url: str = ""
-    ci: str = "Ninguno"  # uno de OPCIONES_CI
-
-
-def url_valida(url: str) -> str:
-    """Devuelve la URL si empieza con http(s) y no tiene espacios; si no, la URL por defecto."""
-    url = (url or "").strip()
-    return url if re.fullmatch(r"https?://[^\s'\"\\<>]+", url) else URL_POR_DEFECTO
+AYUDA_PENDIENTES = (
+    "Reemplaza cada `pendiente('...', '...')` de `src/pages` por el selector original de la aplicación.\n"
+    "El ejemplo es solo ilustrativo. Para encontrarlos: `npm run codegen`. Para listar los que faltan: "
+    "`npm run pendientes`."
+)
 
 
 def _plantilla(nombre: str) -> str:
-    return (CARPETA_PLANTILLAS / nombre).read_text(encoding="utf-8")
-
-
-def _sustituir(texto: str, valores: dict[str, str]) -> str:
-    for clave, valor in valores.items():
-        texto = texto.replace("{{" + clave + "}}", valor)
-    return texto
+    return leer_plantilla(CARPETA_PLANTILLAS, nombre)
 
 
 # ------------------------------------------------------------------ Page Objects
@@ -157,66 +149,19 @@ def _ruta_test(caso: CasoAutomatizado, fila: pd.Series) -> str:
     return f"tests/{carpeta}/{nombre}{'-' + resto if resto else ''}.spec.ts"
 
 
-# ------------------------------------------------------------------ Documentos de apoyo
-def _variables_env(proyecto: ProyectoAutomatizado) -> list[str]:
-    nombres = []
-    for caso in proyecto.casos:
-        for paso in caso.pasos:
-            coincide = RE_ENV.match(paso.valor)
-            if coincide and coincide.group(1) not in nombres:
-                nombres.append(coincide.group(1))
-    return nombres
-
-
-def _render_pendientes(proyecto: ProyectoAutomatizado) -> str:
-    usados: dict[tuple[str, str], list[str]] = {}
-    for caso in proyecto.casos:
-        for paso in caso.pasos:
-            if paso.elemento:
-                usados.setdefault((paso.pagina, paso.elemento), [])
-                if caso.codigo not in usados[(paso.pagina, paso.elemento)]:
-                    usados[(paso.pagina, paso.elemento)].append(caso.codigo)
-
-    filas = []
-    for pagina in proyecto.paginas:
-        for e in pagina.elementos:
-            casos = ", ".join(usados.get((pagina.nombre, e.nombre), [])) or "-"
-            celdas = [f"`src/pages/{pagina.nombre}.ts`", f"`{e.nombre}`", e.descripcion, f"`{e.selector_ejemplo}`", casos]
-            filas.append("| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in celdas) + " |")
-    cuerpo = "\n".join(filas) if filas else "| (ninguno) | | | | |"
-    return (
-        "# Selectores pendientes\n\n"
-        "Reemplaza cada `pendiente('...', '...')` de `src/pages` por el selector original de la aplicación.\n"
-        "El ejemplo es solo ilustrativo. Para encontrarlos: `npm run codegen`. Para listar los que faltan: "
-        "`npm run pendientes`.\n\n"
-        "| Archivo | Elemento | Descripción | Ejemplo | Casos |\n"
-        "|---|---|---|---|---|\n"
-        f"{cuerpo}\n"
-    )
-
-
 # ------------------------------------------------------------------ Proyecto completo
 def construir_proyecto(proyecto: ProyectoAutomatizado, casos_df: pd.DataFrame, opciones: OpcionesProyecto) -> dict[str, str]:
     """Devuelve {ruta relativa: contenido} del proyecto listo para empaquetar."""
-    base_url = url_valida(opciones.base_url)
-    variables = _variables_env(proyecto)
     valores = {
         **VERSIONES,
-        "BASE_URL": literal_ts(base_url),
-        "BASE_URL_ENV": base_url,
-        "NOMBRE_PROYECTO": opciones.nombre.strip() or "Automatización de pruebas",
-        "VARIABLES_ENV": "\n".join(f"{v}=" for v in variables),
-        "VARIABLES_CI": "\n".join(f"          {v}: ${{{{ secrets.{v} }}}}" for v in variables),
+        **valores_comunes(proyecto, opciones),
+        "BASE_URL": literal_ts(url_valida(opciones.base_url)),
     }
 
-    archivos = {ruta: _sustituir(_plantilla(plantilla), valores) for ruta, plantilla in ARCHIVOS_ESTATICOS.items()}
+    archivos = {ruta: sustituir(_plantilla(plantilla), valores) for ruta, plantilla in ARCHIVOS_ESTATICOS.items()}
     ruta_lock, plantilla_lock = ARCHIVO_LOCK
     archivos[ruta_lock] = _plantilla(plantilla_lock)
-
-    if opciones.ci == "GitHub Actions":
-        archivos[".github/workflows/tests.yml"] = _sustituir(_plantilla("github-workflow.yml.tpl"), valores)
-    elif opciones.ci == "Jenkins":
-        archivos["Jenkinsfile"] = _sustituir(_plantilla("Jenkinsfile.tpl"), valores)
+    archivos |= archivo_ci(CARPETA_PLANTILLAS, opciones.ci, valores)
 
     for pagina in proyecto.paginas:
         archivos[f"src/pages/{pagina.nombre}.ts"] = _render_pagina(pagina)
@@ -226,9 +171,6 @@ def construir_proyecto(proyecto: ProyectoAutomatizado, casos_df: pd.DataFrame, o
         fila = filas.get(caso.codigo, pd.Series(dtype=object))
         archivos[_ruta_test(caso, fila)] = _render_test(caso, fila)
 
-    archivos["SELECTORES_PENDIENTES.md"] = _render_pendientes(proyecto)
+    archivos["SELECTORES_PENDIENTES.md"] = render_pendientes(
+        proyecto, lambda clase: f"src/pages/{clase}.ts", lambda elemento: elemento, AYUDA_PENDIENTES)
     return archivos
-
-
-def contar_selectores_pendientes(proyecto: ProyectoAutomatizado) -> int:
-    return sum(len(p.elementos) for p in proyecto.paginas)

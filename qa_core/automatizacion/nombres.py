@@ -1,10 +1,12 @@
-"""Nombres seguros (identificadores TypeScript, carpetas y archivos) a partir de texto libre."""
+"""Nombres seguros (identificadores TypeScript y Python, carpetas y archivos) a partir de texto libre."""
 
+import keyword
 import re
 import unicodedata
 
 # Miembros de BasePage y palabras que un getter generado no debe pisar
 RESERVADOS = {"page", "loc", "irA", "verificarUrlContiene", "constructor", "prototype"}
+RESERVADOS_PY = {"page", "loc", "ir_a", "verificar_url_contiene"}
 
 
 def _palabras(texto: str) -> list[str]:
@@ -52,3 +54,34 @@ def literal_ts(texto: str) -> str:
 def comentario_ts(texto: str) -> str:
     """Texto seguro para dentro de un comentario /** ... */ de una sola línea."""
     return re.sub(r"[\x00-\x1f  ]", " ", str(texto)).replace("*/", "* /").strip()
+
+
+# ------------------------------------------------------------------ Python (PEP 8)
+_CONTROL_PY = re.compile(r"[\x00-\x1f  ]")
+
+
+def snake(nombre: str) -> str:
+    """camelCase o PascalCase -> snake_case (ej. 'campoUsuario' -> 'campo_usuario', 'LoginPage' -> 'login_page')."""
+    nombre = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", nombre)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", nombre).lower()
+
+
+def elemento_py(nombre: str) -> str:
+    """Elemento (camelCase, ya normalizado) como propiedad Python que no pisa BasePage ni palabras clave."""
+    limpio = snake(nombre)
+    return limpio + "_el" if limpio in RESERVADOS_PY or keyword.iskeyword(limpio) else limpio
+
+
+def identificador_py(texto: str, maximo: int = 60) -> str:
+    """Minúsculas, sin tildes y con guion bajo; apto para módulos, carpetas y funciones de test."""
+    return "_".join(_palabras(texto)).lower()[:maximo].strip("_")
+
+
+def literal_py(texto: str) -> str:
+    """Cadena Python en una sola línea, sin caracteres de control (repr escapa comillas y barras)."""
+    return repr(_CONTROL_PY.sub(" ", str(texto)))
+
+
+def comentario_py(texto: str) -> str:
+    """Texto seguro para un comentario '# ...' de una sola línea."""
+    return _CONTROL_PY.sub(" ", str(texto)).strip()

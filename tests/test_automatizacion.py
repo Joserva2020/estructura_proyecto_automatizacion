@@ -18,12 +18,16 @@ from qa_core.automatizacion.esquemas import (
 from qa_core.automatizacion.generador import generar_automatizacion
 from qa_core.automatizacion.nombres import (
     comentario_ts,
+    elemento_py,
+    literal_py,
     literal_ts,
     nombre_elemento,
     nombre_pagina,
     slug,
+    snake,
 )
 from qa_core.automatizacion.normalizar import normalizar
+from qa_core.automatizacion import playwright_py
 from qa_core.automatizacion.playwright_ts import (
     CARPETA_PLANTILLAS,
     VERSIONES,
@@ -329,3 +333,91 @@ def test_guardar_en_carpeta_crea_el_proyecto_y_no_pisa_nada(tmp_path):
 def test_nombre_de_carpeta_ignora_la_cabecera_sin_datos():
     assert nombre_carpeta("[Dato no especificado]") == "automatizacion-pruebas"
     assert nombre_carpeta("[PYN2026DTI-0023] Cuadraturas") == "pyn2026dti-0023-cuadraturas"
+
+
+# ------------------------------------------------------------------ proyecto Python (pytest)
+RUTA_TEST_PY = "tests/hu001_inicio_de_sesion/test_cp1_1_login_valido_1.py"
+
+
+def _construir_py(proyecto=None, df=None, **opciones) -> dict[str, str]:
+    return playwright_py.construir_proyecto(proyecto or _proyecto(), _df(1) if df is None else df,
+                                            OpcionesProyecto(**opciones))
+
+
+def test_nombres_python_siguen_pep8():
+    assert snake("campoUsuario") == "campo_usuario" and snake("LoginPage") == "login_page"
+    assert snake("botonOK") == "boton_ok" and snake("campoXMLData") == "campo_xml_data"
+    assert elemento_py("campoUsuario") == "campo_usuario"
+    assert elemento_py("irA") == "ir_a_el" and elemento_py("class") == "class_el"   # BasePage y palabras clave
+    assert literal_py("O'Brien \\ x\nfin") == repr("O'Brien \\ x fin")
+
+
+def test_proyecto_python_tiene_la_estructura_pom_completa():
+    archivos = _construir_py(base_url="https://app.test")
+    assert set(archivos) == {
+        ".env.example", ".gitignore", "README.md", "SELECTORES_PENDIENTES.md", "conftest.py", "pytest.ini",
+        "requirements.txt", "scripts/selectores_pendientes.py", "src/__init__.py", "src/pages/__init__.py",
+        "src/pages/base_page.py", "src/pages/login_page.py", "src/utils/__init__.py", "src/utils/selector.py",
+        RUTA_TEST_PY, "tests/test_smoke.py",
+    }
+    assert "{{" not in "".join(archivos.values())
+    assert "os.environ.get(\"BASE_URL\") or 'https://app.test'" in archivos["conftest.py"]
+
+
+def test_pagina_y_test_python_generados():
+    archivos = _construir_py()
+    pagina = archivos["src/pages/login_page.py"]
+    assert "class LoginPage(BasePage):" in pagina
+    assert "def campo_usuario(self) -> Locator:" in pagina
+    assert "return self.loc(pendiente('Campo usuario', '#username'))" in pagina
+
+    test = archivos[RUTA_TEST_PY]
+    assert "import os" in test
+    assert "from playwright.sync_api import Page, expect" in test
+    assert "from src.pages.login_page import LoginPage" in test
+    assert "def test_cp1_1_login_valido_1(page: Page):" in test
+    assert "login_page = LoginPage(page)" in test
+    assert "login_page.ir_a('/login')" in test
+    assert "login_page.campo_usuario.fill(os.environ.get('USUARIO', ''))" in test
+    assert "expect(login_page.boton_entrar).to_be_visible()" in test
+    assert "login_page.verificar_url_contiene('/inicio')" in test
+
+
+def test_codigo_python_generado_compila_con_valores_peligrosos():
+    barra, comilla, separador = chr(92), chr(34), chr(0x2028)   # \  "  y separador de línea Unicode
+    valor = f"O'Brien {barra} {comilla}x{comilla} {separador} fin"
+    proyecto = _proyecto()
+    proyecto.casos[0].pasos[1] = _paso("escribir", elemento="campoUsuario", valor=valor)
+    proyecto.paginas[0].elementos[0].descripcion = "Campo 'usuario'" + chr(10) + "# no es código"
+    df = _df(1)
+    df.loc[0, "Título"] = f"CP1.1 Texto con 'comillas' y {comilla}dobles{comilla}" + chr(10) + "salto"
+    archivos = _construir_py(proyecto, df)
+    for ruta, contenido in archivos.items():
+        if ruta.endswith(".py"):
+            compile(contenido, ruta, "exec")       # SyntaxError si algún valor rompe el código
+    test = next(v for k, v in archivos.items() if k.startswith("tests/hu001"))
+    assert f"fill({literal_py(valor)})" in test and separador not in test
+
+
+def test_selectores_pendientes_python_documentados():
+    md = _construir_py()["SELECTORES_PENDIENTES.md"]
+    assert "`src/pages/login_page.py` | `campo_usuario` | Campo usuario | `#username` | CP1.1" in md
+    assert "python scripts/selectores_pendientes.py" in md
+
+
+def test_ci_python_y_versiones():
+    yaml = pytest.importorskip("yaml")
+    github = _construir_py(ci="GitHub Actions")[".github/workflows/tests.yml"]
+    flujo = yaml.safe_load(github)
+    pasos = flujo["jobs"]["e2e"]["steps"]
+    assert any(p.get("uses", "").startswith("actions/setup-python") for p in pasos)
+    assert {"BASE_URL": "${{ secrets.BASE_URL }}", "USUARIO": "${{ secrets.USUARIO }}"} == next(
+        p["env"] for p in pasos if p.get("run") == "pytest")
+    assert ".venv/bin/pytest" in _construir_py(ci="Jenkins")["Jenkinsfile"]
+
+    requisitos = _construir_py()["requirements.txt"]
+    v = playwright_py.VERSIONES
+    for linea in [f"playwright=={v['VERSION_PLAYWRIGHT']}", f"pytest=={v['VERSION_PYTEST']}",
+                  f"pytest-playwright=={v['VERSION_PYTEST_PLAYWRIGHT']}", f"pytest-html=={v['VERSION_PYTEST_HTML']}",
+                  f"python-dotenv=={v['VERSION_DOTENV']}"]:
+        assert linea in requisitos.splitlines()
