@@ -1,0 +1,32 @@
+# Entorno virtual
+venv/
+.venv/
+
+# Secretos y claves (NUNCA subir)
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Archivos generados / de prueba con datos reales (HU, matrices, evidencias, proyectos exportados)
+*.xlsx
+*.docx
+*.doc
+*.pdf
+*.csv
+*.zip
+salidas/
+
+# Notebooks de presentación interna (se envían directo, no se suben)
+notebooks/
+.ipynb_checkpoints/
+
+# Editor / SO
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
