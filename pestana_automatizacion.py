@@ -4,7 +4,7 @@ import math
 
 import streamlit as st
 
-from qa_core.automatizacion.casos import PRESETS, marcar_automatizables
+from qa_core.automatizacion.casos import PRESET_POR_DEFECTO, PRESETS, marcar_automatizables
 from qa_core.automatizacion.empaquetado import a_zip, guardar_en_carpeta, nombre_carpeta
 from qa_core.automatizacion.generador import CASOS_POR_LLAMADA, generar_automatizacion
 from qa_core.automatizacion.playwright_ts import (
@@ -46,10 +46,12 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
 
     st.markdown("**1. Casos a automatizar**")
     preset = st.radio(
-        "Selección rápida", list(PRESETS), horizontal=True, key=f"preset_{archivo.name}",
+        "Selección rápida", list(PRESETS), index=list(PRESETS).index(PRESET_POR_DEFECTO), horizontal=True,
+        key=f"preset_{archivo.name}",
         help="\n".join(f"**{nombre}**: {detalle}" for nombre, detalle in PRESETS.items()),
     )
-    st.caption("Después ajusta casilla por casilla. Cambiar la selección rápida reinicia tus ajustes manuales. "
+    st.caption("Después ajusta casilla por casilla: puedes marcar o desmarcar cualquier caso, incluidos los "
+               "negativos. Cambiar la selección rápida reinicia tus ajustes manuales. "
                "**Crítico** = importancia Crítica o Alta. **Enfoque** es una estimación por el título "
                "(negativo si habla de error, dato inválido, vacío o acceso denegado). "
                "Deja manuales las validaciones visuales o de diseño.")

@@ -67,9 +67,13 @@ Conviene usar el Excel con los casos ya **aprobados**: automatizar un borrador i
 2. **Casos a automatizar**: la tabla muestra *Importancia*, **Crítico** (importancia Crítica, Muy alta o Alta) y **Enfoque**
    (Positivo/Negativo). El enfoque es una estimación por palabras clave del título (error, inválido, vacío,
    denegado...), porque el Excel no lo trae. Una **selección rápida** marca los casos por criterio:
-   *Propuesta (funcionales)*, *Solo críticos*, *Humo (críticos positivos)*, *Todos los positivos*,
-   *Todos los negativos*, *Todos* o *Ninguno*; después ajusta casilla por casilla. Si el Excel trae una columna
-   opcional *Automatizable* (`Sí`/`No`), la propuesta la respeta. Deja manuales las validaciones visuales.
+   - *Solo críticos*: importancia Crítica o Alta, positivos y negativos (regresión de lo importante).
+   - *Humo (críticos positivos)*, la selección por defecto: el camino feliz de lo más importante (suite rápida).
+   - *Todos los positivos*: todos los flujos correctos, sin importar la importancia.
+
+   Las tres consideran solo los casos funcionales o, si el Excel trae la columna opcional *Automatizable*
+   (`Sí`/`No`), los marcados con `Sí`. Después ajusta casilla por casilla para agregar o quitar casos, por ejemplo
+   un negativo puntual. Deja manuales las validaciones visuales.
 3. **Proyecto**: elige framework (por ahora *Playwright · TypeScript*), pipeline de CI (ninguno,
    GitHub Actions o Jenkins), nombre del proyecto y URL base de la aplicación.
 4. **Generar proyecto**: el agente trabaja en lotes de 10 casos. Revisa el código generado.

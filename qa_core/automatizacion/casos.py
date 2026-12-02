@@ -16,15 +16,14 @@ PALABRAS_NEGATIVAS = (
 # Importancias que cuentan como caso crítico (en minúsculas y sin tildes)
 IMPORTANCIAS_CRITICAS = {"critica", "critico", "muy alta", "alta"}
 
+# Selecciones rápidas. Todas parten de los casos funcionales (o de los marcados 'Sí' en la columna
+# 'Automatizable' del Excel); después se ajusta casilla por casilla.
 PRESETS = {
-    "Propuesta (funcionales)": "Todos los casos funcionales (o los marcados 'Sí' en el Excel).",
-    "Solo críticos": "Los de importancia Crítica o Alta.",
-    "Humo (críticos positivos)": "Camino feliz de lo más importante: Crítica o Alta + positivo.",
-    "Todos los positivos": "Flujos correctos, sin importar la importancia.",
-    "Todos los negativos": "Validaciones, errores y accesos denegados.",
-    "Todos": "Todos los casos, incluidos los no funcionales.",
-    "Ninguno": "Empezar en blanco y marcar a mano.",
+    "Solo críticos": "Importancia Crítica o Alta, positivos y negativos: regresión de lo importante.",
+    "Humo (críticos positivos)": "Camino feliz de lo más importante (Crítica o Alta + positivo): suite rápida.",
+    "Todos los positivos": "Todos los flujos correctos, sin importar la importancia.",
 }
+PRESET_POR_DEFECTO = "Humo (críticos positivos)"
 
 
 def codigo_caso(titulo: str) -> str:
@@ -58,7 +57,7 @@ def es_critico(importancia) -> bool:
 
 
 def _propuesta(df: pd.DataFrame) -> pd.Series:
-    """Casos que se automatizan por defecto: los marcados en 'Automatizable' o, si no existe, los funcionales."""
+    """Casos candidatos a automatizar: los marcados en 'Automatizable' o, si no existe, los funcionales."""
     if "Automatizable" in df.columns:
         return df["Automatizable"].astype(str).str.strip().str.lower().isin(AFIRMATIVOS)
     if "Tipo de Prueba" in df.columns:
@@ -66,11 +65,11 @@ def _propuesta(df: pd.DataFrame) -> pd.Series:
     return pd.Series(True, index=df.index)
 
 
-def marcar_automatizables(df: pd.DataFrame, preset: str = "Propuesta (funcionales)") -> pd.DataFrame:
+def marcar_automatizables(df: pd.DataFrame, preset: str = PRESET_POR_DEFECTO) -> pd.DataFrame:
     """Devuelve una copia con 'Automatizar' (primera columna), 'Enfoque' y 'Crítico'.
 
-    'preset' define qué casos quedan marcados (ver PRESETS); los demás criterios parten de la propuesta
-    (funcionales o marcados en el Excel), salvo 'Todos' y 'Ninguno'.
+    'preset' define qué casos quedan marcados (ver PRESETS), siempre dentro de los candidatos
+    (funcionales o marcados en el Excel).
     """
     if preset not in PRESETS:
         raise ValueError(f"Selección rápida desconocida: {preset}")
@@ -82,13 +81,9 @@ def marcar_automatizables(df: pd.DataFrame, preset: str = "Propuesta (funcionale
     base = _propuesta(salida)
 
     marcas = {
-        "Propuesta (funcionales)": base,
         "Solo críticos": base & critico,
         "Humo (críticos positivos)": base & critico & (enfoque == "Positivo"),
         "Todos los positivos": base & (enfoque == "Positivo"),
-        "Todos los negativos": base & (enfoque == "Negativo"),
-        "Todos": pd.Series(True, index=salida.index),
-        "Ninguno": pd.Series(False, index=salida.index),
     }[preset]
 
     salida["Enfoque"] = enfoque

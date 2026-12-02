@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from qa_core.automatizacion import generador as gen_auto
-from qa_core.automatizacion.casos import clasificar_enfoque, codigo_caso, es_critico, marcar_automatizables
+from qa_core.automatizacion.casos import PRESETS, clasificar_enfoque, codigo_caso, es_critico, marcar_automatizables
 from qa_core.automatizacion.empaquetado import RutaInsegura, a_zip, guardar_en_carpeta, nombre_carpeta
 from qa_core.automatizacion.esquemas import (
     CasoAutomatizado,
@@ -83,11 +83,12 @@ def test_literales_y_comentarios_escapan_lo_peligroso():
 
 # ------------------------------------------------------------------ selección de casos
 def test_marcar_automatizables_por_defecto_y_por_columna():
-    df = pd.DataFrame({"Título": ["CP1.1 a", "CP1.2 b"], "Tipo de Prueba": ["Funcional", "No funcional"]})
+    df = pd.DataFrame({"Título": ["CP1.1 a", "CP1.2 b"], "Tipo de Prueba": ["Funcional", "No funcional"],
+                       "Importancia": "Alta"})
     assert list(marcar_automatizables(df)["Automatizar"]) == [True, False]
 
     df["Automatizable"] = ["No", "Sí"]
-    marcado = marcar_automatizables(df)
+    marcado = marcar_automatizables(df, "Todos los positivos")
     assert list(marcado["Automatizar"]) == [False, True]
     assert marcado.columns[0] == "Automatizar" and "Automatizar" not in df.columns
     assert codigo_caso("CP1.1 Login") == "CP1.1"
@@ -136,12 +137,12 @@ def test_es_critico_reconoce_critica_y_alta():
 
 
 def test_selecciones_rapidas():
-    assert _marcados("Propuesta (funcionales)") == ["CP1.1", "CP1.2", "CP1.3", "CP1.4", "CP1.5", "CP1.6", "CP2.3"]
+    assert list(PRESETS) == ["Solo críticos", "Humo (críticos positivos)", "Todos los positivos"]
     assert _marcados("Solo críticos") == ["CP1.2", "CP1.3", "CP1.4", "CP1.6", "CP2.3"]
     assert _marcados("Humo (críticos positivos)") == ["CP1.2", "CP2.3"]
     assert _marcados("Todos los positivos") == ["CP1.1", "CP1.2", "CP1.5", "CP2.3"]
-    assert _marcados("Todos los negativos") == ["CP1.3", "CP1.4", "CP1.6"]
-    assert len(_marcados("Todos")) == 8 and _marcados("Ninguno") == []
+    with pytest.raises(ValueError):
+        marcar_automatizables(_matriz_para_presets(), "Todos los negativos")
     with pytest.raises(ValueError):
         marcar_automatizables(_matriz_para_presets(), "inventado")
 
