@@ -50,7 +50,7 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
         help="\n".join(f"**{nombre}**: {detalle}" for nombre, detalle in PRESETS.items()),
     )
     st.caption("Después ajusta casilla por casilla. Cambiar la selección rápida reinicia tus ajustes manuales. "
-               "**Crítico** = importancia Alta. **Enfoque** es una estimación por el título "
+               "**Crítico** = importancia Crítica o Alta. **Enfoque** es una estimación por el título "
                "(negativo si habla de error, dato inválido, vacío o acceso denegado). "
                "Deja manuales las validaciones visuales o de diseño.")
     marcados = marcar_automatizables(casos, preset)
@@ -59,7 +59,7 @@ def mostrar(llm, nombre_modelo: str, mostrar_error, estado):
     criticos = marcados["Crítico"] == "Sí"
     positivos = marcados["Enfoque"] == "Positivo"
     r1, r2, r3, r4 = st.columns(4)
-    r1.metric("Críticos (Alta)", int(criticos.sum()))
+    r1.metric("Críticos (Crítica o Alta)", int(criticos.sum()))
     r2.metric("Críticos positivos", int((criticos & positivos).sum()))
     r3.metric("Críticos negativos", int((criticos & ~positivos).sum()))
     r4.metric("Positivos / negativos", f"{int(positivos.sum())} / {int((~positivos).sum())}")

@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from qa_core.automatizacion import generador as gen_auto
-from qa_core.automatizacion.casos import clasificar_enfoque, codigo_caso, marcar_automatizables
+from qa_core.automatizacion.casos import clasificar_enfoque, codigo_caso, es_critico, marcar_automatizables
 from qa_core.automatizacion.empaquetado import RutaInsegura, a_zip, guardar_en_carpeta, nombre_carpeta
 from qa_core.automatizacion.esquemas import (
     CasoAutomatizado,
@@ -111,7 +111,7 @@ def test_clasificar_enfoque_positivo_y_negativo():
 
 
 def _matriz_para_presets() -> pd.DataFrame:
-    importancias = ["Media", "Alta", "Alta", "Alta", "Media", "Alta", "Alta", "Alta"]
+    importancias = ["Media", "Crítica", "Alta", "Alta", "Media", "Alta", "Alta", "Alta"]
     df = pd.DataFrame({"Título": list(TITULOS), "Importancia": importancias, "Tipo de Prueba": "Funcional"})
     df.loc[7, "Tipo de Prueba"] = "No funcional"
     return df
@@ -126,6 +126,13 @@ def test_columnas_enfoque_y_critico():
     marcado = marcar_automatizables(_matriz_para_presets())
     assert list(marcado["Crítico"]) == ["No", "Sí", "Sí", "Sí", "No", "Sí", "Sí", "Sí"]
     assert list(marcado["Enfoque"])[:3] == ["Positivo", "Positivo", "Negativo"]
+
+
+def test_es_critico_reconoce_critica_y_alta():
+    for importancia in ["Crítica", "CRITICA", "Crítico", "Muy alta", "Alta", " alta "]:
+        assert es_critico(importancia), importancia
+    for importancia in ["Media", "Baja", "", None]:
+        assert not es_critico(importancia), importancia
 
 
 def test_selecciones_rapidas():

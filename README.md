@@ -64,7 +64,7 @@ y el botón *Generar proyecto* queda deshabilitado.
 Conviene usar el Excel con los casos ya **aprobados**: automatizar un borrador implica retrabajo si luego cambia.
 
 1. Sube el Excel de casos de prueba.
-2. **Casos a automatizar**: la tabla muestra *Importancia*, **Crítico** (importancia Alta) y **Enfoque**
+2. **Casos a automatizar**: la tabla muestra *Importancia*, **Crítico** (importancia Crítica, Muy alta o Alta) y **Enfoque**
    (Positivo/Negativo). El enfoque es una estimación por palabras clave del título (error, inválido, vacío,
    denegado...), porque el Excel no lo trae. Una **selección rápida** marca los casos por criterio:
    *Propuesta (funcionales)*, *Solo críticos*, *Humo (críticos positivos)*, *Todos los positivos*,

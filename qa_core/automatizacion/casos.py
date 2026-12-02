@@ -13,10 +13,13 @@ PALABRAS_NEGATIVAS = (
     "sin permiso", "no se puede", "no puede",
 )
 
+# Importancias que cuentan como caso crítico (en minúsculas y sin tildes)
+IMPORTANCIAS_CRITICAS = {"critica", "critico", "muy alta", "alta"}
+
 PRESETS = {
     "Propuesta (funcionales)": "Todos los casos funcionales (o los marcados 'Sí' en el Excel).",
-    "Solo críticos": "Los de importancia Alta.",
-    "Humo (críticos positivos)": "Camino feliz de lo más importante: Alta + positivo.",
+    "Solo críticos": "Los de importancia Crítica o Alta.",
+    "Humo (críticos positivos)": "Camino feliz de lo más importante: Crítica o Alta + positivo.",
     "Todos los positivos": "Flujos correctos, sin importar la importancia.",
     "Todos los negativos": "Validaciones, errores y accesos denegados.",
     "Todos": "Todos los casos, incluidos los no funcionales.",
@@ -50,7 +53,8 @@ def clasificar_enfoque(titulo: str) -> str:
 
 
 def es_critico(importancia) -> bool:
-    return _sin_tildes(importancia).strip() == "alta"
+    """'Crítica', 'Muy alta' o 'Alta' (sin importar tildes ni mayúsculas)."""
+    return _sin_tildes(importancia).strip() in IMPORTANCIAS_CRITICAS
 
 
 def _propuesta(df: pd.DataFrame) -> pd.Series:
